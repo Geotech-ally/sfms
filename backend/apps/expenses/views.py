@@ -1,22 +1,13 @@
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from apps.approvals.models import ApprovalDecision
+from apps.approvals.models import ApprovalDecision, ApprovalRule
 from apps.approvals.services import ApprovalError, process_approval_decision
 from apps.expenses.models import ExpenseCategory, ExpensePayment, ExpenseRequest, ExpenseStatus
-from apps.schools.models import SchoolRole
-from apps.tenants.permissions import has_school_role
-
-EXPENSE_ROLES = (
-    SchoolRole.SCHOOL_ADMIN,
-    SchoolRole.PRINCIPAL,
-    SchoolRole.BURSAR,
-    SchoolRole.ACCOUNTANT,
-    SchoolRole.ACCOUNTS_CLERK,
-)
-APPROVER_ROLES = (SchoolRole.SCHOOL_ADMIN, SchoolRole.PRINCIPAL, SchoolRole.BURSAR)
+from apps.tenants.permissions import has_school_permission
 
 
 class ExpenseCategorySerializer(serializers.ModelSerializer):
@@ -60,7 +51,7 @@ class ExpensePaymentSerializer(serializers.ModelSerializer):
 
 class ExpenseCategoryViewSet(viewsets.ModelViewSet):
     serializer_class = ExpenseCategorySerializer
-    permission_classes = [has_school_role(*EXPENSE_ROLES)]
+    permission_classes = [has_school_permission("expenses.create")]
 
     def get_queryset(self):
         return ExpenseCategory.objects.all()
@@ -71,7 +62,15 @@ class ExpenseCategoryViewSet(viewsets.ModelViewSet):
 
 class ExpenseRequestViewSet(viewsets.ModelViewSet):
     serializer_class = ExpenseRequestSerializer
-    permission_classes = [has_school_role(*EXPENSE_ROLES, SchoolRole.AUDITOR)]
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [has_school_permission("expenses.view")()]
+        if self.action == "decide":
+            return [has_school_permission("expenses.approve")()]
+        if self.action == "create":
+            return [has_school_permission("expenses.create")()]
+        return [has_school_permission("expenses.create")()]
 
     def get_queryset(self):
         return ExpenseRequest.objects.select_related("category", "initiated_by").all()
@@ -82,7 +81,7 @@ class ExpenseRequestViewSet(viewsets.ModelViewSet):
     @action(
         detail=True,
         methods=["post"],
-        permission_classes=[has_school_role(*APPROVER_ROLES)],
+        permission_classes=[has_school_permission("expenses.approve")],
     )
     @transaction.atomic
     def decide(self, request, pk=None):
@@ -91,6 +90,17 @@ class ExpenseRequestViewSet(viewsets.ModelViewSet):
             return Response(
                 {"detail": "Only SUBMITTED expenses can be approved or rejected."},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        matching_rule = ApprovalRule.objects.filter(
+            school=request.active_school,
+            resource_type="ExpenseRequest",
+            required_role=request.active_membership.role,
+            min_amount__lte=expense.amount,
+        ).filter(Q(max_amount__isnull=True) | Q(max_amount__gte=expense.amount))
+        if not matching_rule.exists():
+            return Response(
+                {"detail": "No approval rule authorizes your role for this expense amount."},
+                status=status.HTTP_403_FORBIDDEN,
             )
         decision = request.data.get("decision")
         comment = request.data.get("comment", "")
@@ -119,7 +129,14 @@ class ExpenseRequestViewSet(viewsets.ModelViewSet):
 
 class ExpensePaymentViewSet(viewsets.ModelViewSet):
     serializer_class = ExpensePaymentSerializer
-    permission_classes = [has_school_role(*EXPENSE_ROLES)]
+
+    def get_permissions(self):
+        required = (
+            "expenses.view"
+            if self.action in ["list", "retrieve"]
+            else "expenses.approve"
+        )
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return ExpensePayment.objects.all()

@@ -1,28 +1,61 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
-import { apiFetch, setAccessToken } from "../lib/api";
+import { ApiError, apiFetch, setAccessToken, setActiveSchoolId } from "../lib/api";
+import { useAuth } from "../lib/auth";
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { user, activeMembership, platformPermissions } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!user || submitting) return;
+    if (activeMembership) {
+      navigate(`/dashboard/${activeMembership.dashboard_key}`, { replace: true });
+    } else if (platformPermissions.length > 0) {
+      navigate("/platform", { replace: true });
+    }
+  }, [user, activeMembership, platformPermissions, submitting, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const data = await apiFetch<{ access: string; refresh: string }>("/auth/token/", {
+      const data = await apiFetch<{ access: string }>("/auth/login/", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
       setAccessToken(data.access);
-      navigate("/finance");
-    } catch (err: any) {
-      setError(err?.detail || "Invalid credentials.");
+      const profile = await apiFetch<{
+        memberships: Array<{ school_id: string; dashboard_key: string; is_default: boolean }>;
+        platform_permissions: string[];
+      }>("/accounts/me/");
+      const membership =
+        profile.memberships.find((item) => item.is_default) || profile.memberships[0];
+      if (membership) {
+        await apiFetch("/accounts/select-school/", {
+          method: "POST",
+          body: JSON.stringify({ school_id: membership.school_id }),
+        });
+        setActiveSchoolId(membership.school_id);
+        navigate(`/dashboard/${membership.dashboard_key}`, { replace: true });
+      } else if (profile.platform_permissions.length > 0) {
+        navigate("/platform", { replace: true });
+      } else {
+        throw new Error("Your account has no active school membership or platform access.");
+      }
+    } catch (err) {
+      const apiError = err as ApiError;
+      setAccessToken(null);
+      setError(
+        apiError.code === "account_disabled"
+          ? "This account is disabled. Contact your school administrator."
+          : apiError.detail || "Invalid email or password.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -71,6 +104,11 @@ export default function LoginPage() {
             {submitting ? "Signing in..." : "Sign in"}
           </button>
         </form>
+        <p className="mt-4 text-center text-sm">
+          <a className="font-medium text-emerald-700 hover:underline" href="/forgot-password">
+            Forgot your password?
+          </a>
+        </p>
       </div>
     </div>
   );

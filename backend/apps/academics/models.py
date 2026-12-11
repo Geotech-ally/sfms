@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 
 from apps.tenants.models import TenantAwareModel
 
@@ -93,3 +94,35 @@ class Stream(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.school_class.name} {self.name}"
+
+
+class ClassStaffAssignment(TenantAwareModel):
+    """Limits teacher/deputy access to explicitly assigned school classes."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="class_assignments",
+    )
+    school_class = models.ForeignKey(
+        SchoolClass,
+        on_delete=models.CASCADE,
+        related_name="staff_assignments",
+    )
+    academic_year = models.ForeignKey(
+        AcademicYear,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="class_staff_assignments",
+    )
+    is_active = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        db_table = "class_staff_assignments"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "user", "school_class", "academic_year"],
+                name="uq_class_staff_assignment",
+            ),
+        ]

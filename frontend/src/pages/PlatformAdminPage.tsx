@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { EmptyState } from "../components/Layout";
 import { apiFetch } from "../lib/api";
+import { useAuth } from "../lib/auth";
 
 interface SchoolSubRow {
   id: string;
@@ -12,10 +13,23 @@ interface SchoolSubRow {
   current_period_end: string;
 }
 
+interface PlatformDashboard {
+  metrics: Array<{ label: string; value: string }>;
+}
+
 export default function PlatformAdminPage() {
+  const { platformPermissions } = useAuth();
+  const canManageSubscriptions = platformPermissions.includes("platform.subscriptions.manage");
+  const dashboard = useQuery<PlatformDashboard>({
+    queryKey: ["platform", "dashboard"],
+    queryFn: () => apiFetch<PlatformDashboard>("/reporting/platform-dashboard/"),
+    enabled: platformPermissions.includes("platform.usage.view"),
+    retry: false,
+  });
   const { data, isLoading, error } = useQuery<{ results: SchoolSubRow[] }>({
     queryKey: ["platform", "subscriptions"],
     queryFn: () => apiFetch<{ results: SchoolSubRow[] }>("/subscriptions/school-subscriptions/"),
+    enabled: canManageSubscriptions,
     retry: false,
   });
 
@@ -26,23 +40,38 @@ export default function PlatformAdminPage() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">SaaS Platform Administration</h1>
         <p className="text-sm text-slate-500">
-          Manage school tenants, subscription plans, and lifecycle status.
+          Platform usage and authorized tenant administration.
         </p>
       </div>
 
-      {isLoading ? (
+      {dashboard.isLoading ? (
+        <p className="text-sm text-slate-500">Loading platform metrics...</p>
+      ) : dashboard.error ? (
+        <EmptyState title="Platform metrics unavailable" description="Your account may not have platform usage access." />
+      ) : dashboard.data ? (
+        <section className="grid gap-4 sm:grid-cols-3">
+          {dashboard.data.metrics.map((metric) => (
+            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm" key={metric.label}>
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">{metric.label}</p>
+              <p className="mt-2 text-2xl font-semibold text-slate-900">{metric.value}</p>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {canManageSubscriptions && isLoading ? (
         <p className="text-sm text-slate-500">Loading school subscriptions...</p>
-      ) : error ? (
+      ) : canManageSubscriptions && error ? (
         <EmptyState
           title="Platform administrator access required"
           description="Only verified platform administrators can view SaaS-wide subscriptions."
         />
-      ) : subs.length === 0 ? (
+      ) : canManageSubscriptions && subs.length === 0 ? (
         <EmptyState
           title="No school subscriptions yet"
           description="Register a school and assign a subscription plan to begin onboarding."
         />
-      ) : (
+      ) : canManageSubscriptions ? (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
@@ -67,7 +96,7 @@ export default function PlatformAdminPage() {
             </tbody>
           </table>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

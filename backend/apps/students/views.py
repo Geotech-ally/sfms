@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.audit.services import record_audit_event
+from apps.academics.models import ClassStaffAssignment
 from apps.schools.models import SchoolRole
 from apps.students.models import Guardian, Student, StudentEnrollment, StudentGuardian
 from apps.students.serializers import (
@@ -15,7 +16,7 @@ from apps.students.serializers import (
     StudentGuardianSerializer,
     StudentSerializer,
 )
-from apps.tenants.permissions import HasActiveSchoolMembership, has_school_role
+from apps.tenants.permissions import has_school_permission
 
 
 class StudentViewSet(viewsets.ModelViewSet):
@@ -24,21 +25,31 @@ class StudentViewSet(viewsets.ModelViewSet):
     search_fields = ["admission_number", "first_name", "last_name"]
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
-            return [HasActiveSchoolMembership()]
-        return [
-            has_school_role(
-                SchoolRole.SCHOOL_ADMIN,
-                SchoolRole.PRINCIPAL,
-                SchoolRole.BURSAR,
-                SchoolRole.ACCOUNTS_CLERK,
-            )()
-        ]
+        permission_by_action = {
+            "list": "students.view",
+            "retrieve": "students.view",
+            "create": "students.create",
+            "update": "students.update",
+            "partial_update": "students.update",
+            "destroy": "students.delete",
+            "bulk_import": "students.create",
+        }
+        return [has_school_permission(permission_by_action[self.action])()]
 
     def get_queryset(self):
         qs = Student.objects.select_related("current_class", "current_stream").all()
         if self.request.active_membership.role == SchoolRole.PARENT:
             qs = qs.filter(guardian_links__guardian__user=self.request.user).distinct()
+        elif self.request.active_membership.role in [
+            SchoolRole.TEACHER,
+            SchoolRole.DEPUTY_PRINCIPAL,
+        ]:
+            assigned_class_ids = ClassStaffAssignment.objects.filter(
+                user=self.request.user,
+                school=self.request.active_school,
+                is_active=True,
+            ).values_list("school_class_id", flat=True)
+            qs = qs.filter(current_class_id__in=assigned_class_ids)
         return qs
 
     def perform_create(self, serializer):
@@ -86,15 +97,8 @@ class GuardianViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
-            return [HasActiveSchoolMembership()]
-        return [
-            has_school_role(
-                SchoolRole.SCHOOL_ADMIN,
-                SchoolRole.PRINCIPAL,
-                SchoolRole.BURSAR,
-                SchoolRole.ACCOUNTS_CLERK,
-            )()
-        ]
+            return [has_school_permission("students.view")()]
+        return [has_school_permission("students.update")()]
 
     def get_queryset(self):
         qs = Guardian.objects.all()
@@ -108,9 +112,7 @@ class GuardianViewSet(viewsets.ModelViewSet):
 
 class StudentGuardianViewSet(viewsets.ModelViewSet):
     serializer_class = StudentGuardianSerializer
-    permission_classes = [
-        has_school_role(SchoolRole.SCHOOL_ADMIN, SchoolRole.PRINCIPAL, SchoolRole.BURSAR)
-    ]
+    permission_classes = [has_school_permission("students.update")]
 
     def get_queryset(self):
         return StudentGuardian.objects.all()
@@ -121,9 +123,7 @@ class StudentGuardianViewSet(viewsets.ModelViewSet):
 
 class StudentEnrollmentViewSet(viewsets.ModelViewSet):
     serializer_class = StudentEnrollmentSerializer
-    permission_classes = [
-        has_school_role(SchoolRole.SCHOOL_ADMIN, SchoolRole.PRINCIPAL, SchoolRole.BURSAR)
-    ]
+    permission_classes = [has_school_permission("students.update")]
 
     def get_queryset(self):
         return StudentEnrollment.objects.all()

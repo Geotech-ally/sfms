@@ -44,22 +44,44 @@ export function EmptyState({ title, description }: { title: string; description:
 }
 
 const NAV_ITEMS = [
-  { to: "/finance", label: "Finance Dashboard", icon: Wallet },
-  { to: "/school/students", label: "Students", icon: Users },
-  { to: "/finance/fees", label: "Fee Invoices", icon: FileSpreadsheet },
-  { to: "/finance/payments", label: "Payments & Receipts", icon: CreditCard },
-  { to: "/finance/accounting", label: "General Ledger", icon: Building2 },
-  { to: "/finance/expenses", label: "Expenses & Approvals", icon: Receipt },
-  { to: "/finance/budgets", label: "Budgets", icon: PieChart },
-  { to: "/finance/reports", label: "Reports & Exports", icon: BarChart3 },
-  { to: "/parent", label: "Parent Portal", icon: ShieldCheck },
-  { to: "/platform", label: "Platform Admin", icon: ShieldCheck },
+  { to: "/school/students", label: "Students", icon: Users, permission: "students.view" },
+  { to: "/school/users/invite", label: "Invite User", icon: Users, permission: "roles.assign" },
+  { to: "/finance/fees", label: "Fee Invoices", icon: FileSpreadsheet, permission: "fees.view" },
+  { to: "/finance/payments", label: "Payments & Receipts", icon: CreditCard, permission: "payments.view" },
+  { to: "/finance/accounting", label: "General Ledger", icon: Building2, permission: "accounting.view" },
+  { to: "/finance/expenses", label: "Expenses & Approvals", icon: Receipt, permission: "expenses.view" },
+  { to: "/finance/budgets", label: "Budgets", icon: PieChart, permission: "budgets.view" },
+  { to: "/finance/reports", label: "Reports & Exports", icon: BarChart3, permission: "reports.financial.view" },
+  { to: "/parent", label: "Parent Portal", icon: ShieldCheck, permission: "dashboard.parent.view" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, activeSchoolId, selectSchool, logout } = useAuth();
+  const { user, activeSchoolId, activeMembership, platformPermissions, hasPermission, selectSchool, logout } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [schoolSwitchError, setSchoolSwitchError] = useState("");
+  const [logoutError, setLogoutError] = useState("");
+  const dashboardPath = activeMembership
+    ? `/dashboard/${activeMembership.dashboard_key}`
+    : "/platform";
+  const dashboardLabel = activeMembership
+    ? `${activeMembership.role_name} Dashboard`
+    : "Platform Dashboard";
+  const dashboardIcon = activeMembership?.dashboard_key === "accountant"
+    ? Building2
+    : activeMembership?.dashboard_key === "parent"
+      ? ShieldCheck
+      : activeMembership?.dashboard_key === "teacher" || activeMembership?.dashboard_key === "deputy"
+        ? Users
+        : Wallet;
+  const navigation = [
+    { to: dashboardPath, label: dashboardLabel, icon: dashboardIcon },
+    ...NAV_ITEMS.filter((item) => hasPermission(item.permission)),
+    ...(platformPermissions.includes("platform.usage.view") ||
+    platformPermissions.includes("platform.subscriptions.manage")
+      ? [{ to: "/platform", label: "Platform Administration", icon: ShieldCheck }]
+      : []),
+  ];
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -72,7 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="text-base font-bold tracking-tight text-emerald-700">SFMS Kenya</span>
         </div>
         <nav className="space-y-1 p-4">
-          {NAV_ITEMS.map((item) => {
+          {navigation.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.to;
             return (
@@ -109,7 +131,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {user && user.memberships.length > 0 ? (
               <select
                 value={activeSchoolId || ""}
-                onChange={(e) => selectSchool(e.target.value)}
+                onChange={(e) => {
+                  setSchoolSwitchError("");
+                  void selectSchool(e.target.value).catch((error: Error) =>
+                    setSchoolSwitchError(error.message),
+                  );
+                }}
                 aria-label="Active School"
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800"
               >
@@ -120,19 +147,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ))}
               </select>
             ) : null}
+            {schoolSwitchError ? (
+              <span className="text-xs text-red-600" role="alert">{schoolSwitchError}</span>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-4">
             <span className="text-sm text-slate-600">{user?.full_name || user?.email}</span>
+            <Link
+              to="/settings/password"
+              className="text-xs font-medium text-slate-600 hover:text-emerald-700"
+            >
+              Change password
+            </Link>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => {
+                setLogoutError("");
+                void logout().catch((error: Error) => setLogoutError(error.message));
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign out
             </button>
           </div>
+          {logoutError ? (
+            <span className="text-xs text-red-600" role="alert">{logoutError}</span>
+          ) : null}
         </header>
 
         <main className="flex-1 p-4 lg:p-8">{children}</main>

@@ -22,19 +22,12 @@ from apps.fees.serializers import (
 from apps.fees.services import calculate_student_balance, generate_invoice_from_structure
 from apps.schools.models import SchoolRole
 from apps.students.models import Student
-from apps.tenants.permissions import HasActiveSchoolMembership, has_school_role
-
-FEE_ADMIN_ROLES = (
-    SchoolRole.SCHOOL_ADMIN,
-    SchoolRole.PRINCIPAL,
-    SchoolRole.BURSAR,
-    SchoolRole.ACCOUNTANT,
-)
+from apps.tenants.permissions import has_school_permission
 
 
 class FeeCategoryViewSet(viewsets.ModelViewSet):
     serializer_class = FeeCategorySerializer
-    permission_classes = [has_school_role(*FEE_ADMIN_ROLES)]
+    permission_classes = [has_school_permission("fees.manage")]
 
     def get_queryset(self):
         return FeeCategory.objects.all()
@@ -45,7 +38,7 @@ class FeeCategoryViewSet(viewsets.ModelViewSet):
 
 class FeeStructureViewSet(viewsets.ModelViewSet):
     serializer_class = FeeStructureSerializer
-    permission_classes = [has_school_role(*FEE_ADMIN_ROLES)]
+    permission_classes = [has_school_permission("fees.manage")]
 
     def get_queryset(self):
         return FeeStructure.objects.prefetch_related("lines__category").all()
@@ -56,7 +49,7 @@ class FeeStructureViewSet(viewsets.ModelViewSet):
 
 class FeeStructureLineViewSet(viewsets.ModelViewSet):
     serializer_class = FeeStructureLineSerializer
-    permission_classes = [has_school_role(*FEE_ADMIN_ROLES)]
+    permission_classes = [has_school_permission("fees.manage")]
 
     def get_queryset(self):
         return FeeStructureLine.objects.all()
@@ -70,8 +63,8 @@ class StudentInvoiceViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
-            return [HasActiveSchoolMembership()]
-        return [has_school_role(*FEE_ADMIN_ROLES)()]
+            return [has_school_permission("invoices.view")()]
+        return [has_school_permission("invoices.create")()]
 
     def get_queryset(self):
         qs = StudentInvoice.objects.select_related("student").prefetch_related("lines").all()
@@ -99,7 +92,7 @@ class StudentInvoiceViewSet(viewsets.ReadOnlyModelViewSet):
 
 class FeeAdjustmentViewSet(viewsets.ModelViewSet):
     serializer_class = FeeAdjustmentSerializer
-    permission_classes = [has_school_role(*FEE_ADMIN_ROLES)]
+    permission_classes = [has_school_permission("fees.manage")]
 
     def get_queryset(self):
         return FeeAdjustment.objects.all()
@@ -109,7 +102,7 @@ class FeeAdjustmentViewSet(viewsets.ModelViewSet):
 
 
 class StudentFeeStatementView(APIView):
-    permission_classes = [HasActiveSchoolMembership]
+    permission_classes = [has_school_permission("fees.view")]
 
     def get(self, request, student_id):
         qs = Student.objects.filter(id=student_id)

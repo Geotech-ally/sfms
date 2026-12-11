@@ -1,9 +1,18 @@
+from apps.accounts.auth_views import (
+    AccountActivationView,
+    AuthCsrfView,
+    AuthLoginView,
+    AuthLogoutView,
+    AuthTokenRefreshView,
+    PasswordChangeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+)
 from django.contrib import admin
 from django.db import connection
 from django.http import JsonResponse
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 
 def health_check(request):
@@ -19,9 +28,40 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", health_check, name="health-check"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
-    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
-    path("api/v1/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
-    path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path(
+        "api/docs/",
+        SpectacularSwaggerView.as_view(url_name="schema"),
+        name="swagger-ui",
+    ),
+    path("api/v1/auth/csrf/", AuthCsrfView.as_view(), name="auth-csrf"),
+    path("api/v1/auth/login/", AuthLoginView.as_view(), name="auth-login"),
+    path("api/v1/auth/token/", AuthLoginView.as_view(), name="token_obtain_pair"),
+    path(
+        "api/v1/auth/token/refresh/",
+        AuthTokenRefreshView.as_view(),
+        name="token_refresh",
+    ),
+    path("api/v1/auth/logout/", AuthLogoutView.as_view(), name="auth-logout"),
+    path(
+        "api/v1/auth/password-reset/",
+        PasswordResetRequestView.as_view(),
+        name="password-reset",
+    ),
+    path(
+        "api/v1/auth/password-reset/confirm/",
+        PasswordResetConfirmView.as_view(),
+        name="password-reset-confirm",
+    ),
+    path(
+        "api/v1/auth/activate/",
+        AccountActivationView.as_view(),
+        name="account-activate",
+    ),
+    path(
+        "api/v1/auth/password-change/",
+        PasswordChangeView.as_view(),
+        name="password-change",
+    ),
     path("api/v1/accounts/", include("apps.accounts.urls")),
     path("api/v1/schools/", include("apps.schools.urls")),
     path("api/v1/audit/", include("apps.audit.urls")),

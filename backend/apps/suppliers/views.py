@@ -1,15 +1,7 @@
 from rest_framework import serializers, viewsets
 
-from apps.schools.models import SchoolRole
 from apps.suppliers.models import Supplier, SupplierInvoice
-from apps.tenants.permissions import has_school_role
-
-SUPPLIER_ROLES = (
-    SchoolRole.SCHOOL_ADMIN,
-    SchoolRole.PRINCIPAL,
-    SchoolRole.BURSAR,
-    SchoolRole.ACCOUNTANT,
-)
+from apps.tenants.permissions import has_school_permission
 
 
 class SupplierSerializer(serializers.ModelSerializer):
@@ -40,7 +32,7 @@ class SupplierInvoiceSerializer(serializers.ModelSerializer):
 
 class SupplierViewSet(viewsets.ModelViewSet):
     serializer_class = SupplierSerializer
-    permission_classes = [has_school_role(*SUPPLIER_ROLES)]
+    permission_classes = [has_school_permission("suppliers.manage")]
 
     def get_queryset(self):
         return Supplier.objects.all()
@@ -51,7 +43,7 @@ class SupplierViewSet(viewsets.ModelViewSet):
 
 class SupplierInvoiceViewSet(viewsets.ModelViewSet):
     serializer_class = SupplierInvoiceSerializer
-    permission_classes = [has_school_role(*SUPPLIER_ROLES)]
+    permission_classes = [has_school_permission("suppliers.manage")]
 
     def get_queryset(self):
         return SupplierInvoice.objects.select_related("supplier").all()

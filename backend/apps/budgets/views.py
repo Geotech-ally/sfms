@@ -6,10 +6,10 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.approvals.services import ApprovalError, process_approval_decision
-from apps.budgets.models import Budget, BudgetLine, BudgetRevision, BudgetStatus
+from apps.budgets.models import Budget, BudgetLine, BudgetStatus
 from apps.expenses.models import ExpenseRequest, ExpenseStatus
 from apps.schools.models import SchoolRole
-from apps.tenants.permissions import has_school_role
+from apps.tenants.permissions import has_school_permission
 
 BUDGET_ROLES = (
     SchoolRole.SCHOOL_ADMIN,
@@ -48,7 +48,13 @@ class BudgetSerializer(serializers.ModelSerializer):
 
 class BudgetViewSet(viewsets.ModelViewSet):
     serializer_class = BudgetSerializer
-    permission_classes = [has_school_role(*BUDGET_ROLES, SchoolRole.AUDITOR)]
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve", "utilization"]:
+            return [has_school_permission("budgets.view")()]
+        if self.action == "approve":
+            return [has_school_permission("expenses.approve")()]
+        return [has_school_permission("budgets.manage")()]
 
     def get_queryset(self):
         return Budget.objects.prefetch_related("lines__category").all()
@@ -59,7 +65,7 @@ class BudgetViewSet(viewsets.ModelViewSet):
     @action(
         detail=True,
         methods=["post"],
-        permission_classes=[has_school_role(SchoolRole.SCHOOL_ADMIN, SchoolRole.PRINCIPAL)],
+        permission_classes=[has_school_permission("expenses.approve")],
     )
     def approve(self, request, pk=None):
         budget = self.get_object()
@@ -109,7 +115,14 @@ class BudgetViewSet(viewsets.ModelViewSet):
 
 class BudgetLineViewSet(viewsets.ModelViewSet):
     serializer_class = BudgetLineSerializer
-    permission_classes = [has_school_role(*BUDGET_ROLES)]
+
+    def get_permissions(self):
+        required = (
+            "budgets.view"
+            if self.action in ["list", "retrieve"]
+            else "budgets.manage"
+        )
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return BudgetLine.objects.all()

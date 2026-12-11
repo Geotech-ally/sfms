@@ -1,4 +1,4 @@
-from rest_framework import serializers, status, viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -9,7 +9,7 @@ from apps.subscriptions.models import (
     SubscriptionPlan,
     SubscriptionStatus,
 )
-from apps.tenants.permissions import IsPlatformAdmin
+from apps.tenants.permissions import has_platform_permission
 
 
 class SubscriptionPlanSerializer(serializers.ModelSerializer):
@@ -49,13 +49,13 @@ class SchoolSubscriptionSerializer(serializers.ModelSerializer):
 
 class SubscriptionPlanViewSet(viewsets.ModelViewSet):
     serializer_class = SubscriptionPlanSerializer
-    permission_classes = [IsPlatformAdmin]
+    permission_classes = [has_platform_permission("platform.subscriptions.manage")]
     queryset = SubscriptionPlan.objects.all()
 
 
 class SchoolSubscriptionViewSet(viewsets.ModelViewSet):
     serializer_class = SchoolSubscriptionSerializer
-    permission_classes = [IsPlatformAdmin]
+    permission_classes = [has_platform_permission("platform.subscriptions.manage")]
     queryset = SchoolSubscription.objects.select_related("school", "plan").all()
 
     @action(detail=True, methods=["post"])

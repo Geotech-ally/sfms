@@ -13,8 +13,11 @@ class SchoolStatus(models.TextChoices):
 class SchoolRole(models.TextChoices):
     SCHOOL_ADMIN = "SCHOOL_ADMIN", "School Administrator"
     PRINCIPAL = "PRINCIPAL", "Principal"
+    DEPUTY_PRINCIPAL = "DEPUTY_PRINCIPAL", "Deputy Principal"
     BURSAR = "BURSAR", "Bursar"
     ACCOUNTANT = "ACCOUNTANT", "Accountant"
+    CASHIER = "CASHIER", "Cashier"
+    TEACHER = "TEACHER", "Teacher"
     ACCOUNTS_CLERK = "ACCOUNTS_CLERK", "Accounts Clerk"
     AUDITOR = "AUDITOR", "Internal Auditor"
     PARENT = "PARENT", "Parent / Guardian"
@@ -61,6 +64,13 @@ class SchoolMembership(UUIDModel):
         related_name="memberships",
     )
     role = models.CharField(max_length=32, choices=SchoolRole.choices)
+    role_definition = models.ForeignKey(
+        "rbac.RoleDefinition",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="memberships",
+    )
     is_active = models.BooleanField(default=True, db_index=True)
     is_default = models.BooleanField(default=False)
 
@@ -75,3 +85,22 @@ class SchoolMembership(UUIDModel):
 
     def __str__(self) -> str:
         return f"{self.user_id} -> {self.school_id} ({self.role})"
+
+    def save(self, *args, **kwargs):
+        from apps.rbac.models import RoleScope
+
+        if self.role_definition_id:
+            role = self.role_definition
+            if role.scope != RoleScope.SCHOOL or role.school_id != self.school_id:
+                raise ValueError("Membership roles must belong to the same school.")
+            self.role = role.code
+        else:
+            from apps.rbac.models import RoleDefinition
+
+            self.role_definition = RoleDefinition.objects.filter(
+                school_id=self.school_id,
+                scope=RoleScope.SCHOOL,
+                code=self.role,
+                is_active=True,
+            ).first()
+        super().save(*args, **kwargs)

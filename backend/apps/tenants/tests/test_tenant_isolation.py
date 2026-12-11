@@ -45,9 +45,11 @@ class TestTenantIsolation:
 
     def test_verified_school_header_allows_own_school_only(self):
         self.client.force_authenticate(user=self.user_a)
+        profile = self.client.get(reverse("accounts:me"))
+        assert "roles.assign" in profile.data["memberships"][0]["permissions"]
         url = reverse("schools:school-memberships")
         response = self.client.get(url, HTTP_X_SCHOOL_ID=str(self.school_a.id))
-        assert response.status_code == 200
+        assert response.status_code == 200, response.data
         assert len(response.data["results"]) == 1
 
     def test_tenant_context_clears_after_exit(self):

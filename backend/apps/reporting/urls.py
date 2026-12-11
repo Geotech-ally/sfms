@@ -8,6 +8,7 @@ from apps.reporting.views import (
     FeeCollectionReportView,
     GeneralLedgerView,
     IncomeStatementView,
+    PlatformDashboardView,
     SchoolDashboardKPIView,
     TrialBalanceExportView,
 )
@@ -16,6 +17,8 @@ app_name = "reporting"
 
 urlpatterns = [
     path("dashboard/", SchoolDashboardKPIView.as_view(), name="school-dashboard"),
+    path("dashboard/<str:dashboard_key>/", SchoolDashboardKPIView.as_view(), name="role-dashboard"),
+    path("platform-dashboard/", PlatformDashboardView.as_view(), name="platform-dashboard"),
     path("general-ledger/", GeneralLedgerView.as_view(), name="general-ledger"),
     path("income-statement/", IncomeStatementView.as_view(), name="income-statement"),
     path("balance-sheet/", BalanceSheetView.as_view(), name="balance-sheet"),

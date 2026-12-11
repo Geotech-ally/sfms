@@ -16,15 +16,7 @@ from apps.payments.services import (
 )
 from apps.schools.models import SchoolRole
 from apps.students.models import Student
-from apps.tenants.permissions import HasActiveSchoolMembership, has_school_role
-
-PAYMENT_ROLES = (
-    SchoolRole.SCHOOL_ADMIN,
-    SchoolRole.PRINCIPAL,
-    SchoolRole.BURSAR,
-    SchoolRole.ACCOUNTANT,
-    SchoolRole.ACCOUNTS_CLERK,
-)
+from apps.tenants.permissions import has_school_permission
 
 
 class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
@@ -32,8 +24,13 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
-            return [HasActiveSchoolMembership()]
-        return [has_school_role(*PAYMENT_ROLES)()]
+            return [has_school_permission("payments.view")()]
+        required = {
+            "record": "payments.record",
+            "allocate": "payments.allocate",
+            "reverse": "payments.reverse",
+        }.get(self.action, "payments.view")
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         qs = Payment.objects.select_related("student", "receipt").prefetch_related("allocations").all()

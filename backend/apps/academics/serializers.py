@@ -1,6 +1,14 @@
 from rest_framework import serializers
 
-from apps.academics.models import AcademicYear, Department, SchoolClass, Stream, Term
+from apps.academics.models import (
+    AcademicYear,
+    ClassStaffAssignment,
+    Department,
+    SchoolClass,
+    Stream,
+    Term,
+)
+from apps.schools.models import SchoolMembership, SchoolRole
 
 
 class AcademicYearSerializer(serializers.ModelSerializer):
@@ -36,3 +44,35 @@ class StreamSerializer(serializers.ModelSerializer):
         model = Stream
         fields = ["id", "school_class", "name"]
         read_only_fields = ["id"]
+
+
+class ClassStaffAssignmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ClassStaffAssignment
+        fields = ["id", "user", "school_class", "academic_year", "is_active"]
+        read_only_fields = ["id"]
+
+    def validate(self, attrs):
+        request = self.context["request"]
+        school = request.active_school
+        user = attrs.get("user", getattr(self.instance, "user", None))
+        school_class = attrs.get("school_class", getattr(self.instance, "school_class", None))
+        academic_year = attrs.get("academic_year", getattr(self.instance, "academic_year", None))
+        if not SchoolMembership.objects.filter(
+            user=user,
+            school=school,
+            is_active=True,
+            role__in=[SchoolRole.TEACHER, SchoolRole.DEPUTY_PRINCIPAL],
+        ).exists():
+            raise serializers.ValidationError(
+                {"user": "Only active teachers or deputy principals in this school can be assigned."}
+            )
+        if school_class and school_class.school_id != school.id:
+            raise serializers.ValidationError(
+                {"school_class": "The class must belong to the active school."}
+            )
+        if academic_year and academic_year.school_id != school.id:
+            raise serializers.ValidationError(
+                {"academic_year": "The academic year must belong to the active school."}
+            )
+        return attrs

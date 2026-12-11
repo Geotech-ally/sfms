@@ -33,21 +33,19 @@ from apps.accounting.services import (
     create_and_post_journal,
     reverse_journal_entry,
 )
-from apps.schools.models import SchoolRole
-from apps.tenants.permissions import has_school_role
-
-
-FINANCE_ROLES = (
-    SchoolRole.SCHOOL_ADMIN,
-    SchoolRole.PRINCIPAL,
-    SchoolRole.BURSAR,
-    SchoolRole.ACCOUNTANT,
-)
+from apps.tenants.permissions import has_school_permission
 
 
 class AccountViewSet(viewsets.ModelViewSet):
     serializer_class = AccountSerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES, SchoolRole.AUDITOR)]
+
+    def get_permissions(self):
+        required = (
+            "accounting.view"
+            if self.action in ["list", "retrieve"]
+            else "accounting.accounts.manage"
+        )
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return Account.objects.all()
@@ -58,7 +56,7 @@ class AccountViewSet(viewsets.ModelViewSet):
 
 class FinancialYearViewSet(viewsets.ModelViewSet):
     serializer_class = FinancialYearSerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES)]
+    permission_classes = [has_school_permission("accounting.period.manage")]
 
     def get_queryset(self):
         return FinancialYear.objects.all()
@@ -69,7 +67,14 @@ class FinancialYearViewSet(viewsets.ModelViewSet):
 
 class AccountingPeriodViewSet(viewsets.ModelViewSet):
     serializer_class = AccountingPeriodSerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES)]
+
+    def get_permissions(self):
+        required = (
+            "accounting.view"
+            if self.action in ["list", "retrieve"]
+            else "accounting.period.manage"
+        )
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return AccountingPeriod.objects.select_related("financial_year").all()
@@ -89,7 +94,13 @@ class AccountingPeriodViewSet(viewsets.ModelViewSet):
 
 class JournalEntryViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = JournalEntrySerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES, SchoolRole.AUDITOR)]
+
+    def get_permissions(self):
+        required = {
+            "post_journal": "accounting.journal.post",
+            "reverse": "accounting.journal.reverse",
+        }.get(self.action, "accounting.view")
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return JournalEntry.objects.prefetch_related("lines__account").all()
@@ -143,7 +154,7 @@ class JournalEntryViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class TrialBalanceView(APIView):
-    permission_classes = [has_school_role(*FINANCE_ROLES, SchoolRole.AUDITOR)]
+    permission_classes = [has_school_permission("accounting.view")]
 
     def get(self, request):
         period_id = request.query_params.get("period_id")
@@ -153,7 +164,14 @@ class TrialBalanceView(APIView):
 
 class BankAccountViewSet(viewsets.ModelViewSet):
     serializer_class = BankAccountSerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES)]
+
+    def get_permissions(self):
+        required = (
+            "accounting.view"
+            if self.action in ["list", "retrieve"]
+            else "bank.reconciliation.manage"
+        )
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return BankAccount.objects.all()
@@ -164,7 +182,14 @@ class BankAccountViewSet(viewsets.ModelViewSet):
 
 class BankTransactionViewSet(viewsets.ModelViewSet):
     serializer_class = BankTransactionSerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES)]
+
+    def get_permissions(self):
+        required = (
+            "accounting.view"
+            if self.action in ["list", "retrieve"]
+            else "bank.reconciliation.manage"
+        )
+        return [has_school_permission(required)()]
 
     def get_queryset(self):
         return BankTransaction.objects.all()
@@ -175,7 +200,7 @@ class BankTransactionViewSet(viewsets.ModelViewSet):
 
 class BankReconciliationViewSet(viewsets.ModelViewSet):
     serializer_class = BankReconciliationSerializer
-    permission_classes = [has_school_role(*FINANCE_ROLES)]
+    permission_classes = [has_school_permission("bank.reconciliation.manage")]
 
     def get_queryset(self):
         return BankReconciliation.objects.all()
