@@ -8,7 +8,8 @@ from apps.accounts.auth_views import _send_account_action_email
 from apps.accounts.models import User
 from apps.audit.services import record_audit_event
 from apps.rbac.models import RoleDefinition, RoleScope
-from apps.schools.models import SchoolMembership
+from apps.schools.models import School, SchoolMembership
+from apps.schools.role_assignments import ensure_role_capacity
 from apps.tenants.permissions import _school_permissions, has_school_permission
 
 
@@ -60,6 +61,8 @@ class SchoolInvitationView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        School.objects.select_for_update().get(pk=request.active_school.pk)
+        ensure_role_capacity(request.active_school, [data["role_definition"].code])
         user = User.objects.filter(email__iexact=data["email"]).first()
         created = user is None
         if created:
@@ -68,6 +71,7 @@ class SchoolInvitationView(APIView):
                 full_name=data["full_name"],
                 phone_number=data.get("phone_number", ""),
                 is_active=False,
+                pending_activation=True,
             )
         existing_membership = SchoolMembership.objects.filter(
             user=user,
@@ -92,7 +96,7 @@ class SchoolInvitationView(APIView):
             is_default=is_default,
         )
 
-        if not user.is_active:
+        if not user.is_active and user.pending_activation:
             _send_account_action_email(user, activation=True)
 
         record_audit_event(
@@ -108,7 +112,7 @@ class SchoolInvitationView(APIView):
             {
                 "detail": (
                     "Invitation sent. The user must activate their account before signing in."
-                    if not user.is_active
+                    if not user.is_active and user.pending_activation
                     else "Existing user added to the school."
                 )
             },

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -8,10 +8,12 @@ from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from apps.accounts.models import User
+from apps.accounts.security import hash_token
 from apps.audit.models import AuditLog
 from apps.schools.models import School, SchoolMembership, SchoolRole, SchoolStatus
 
@@ -19,7 +21,8 @@ PASSWORD = "InitialSecure!Password2046"
 
 
 @pytest.fixture(autouse=True)
-def high_test_throttle_rates():
+def high_test_throttle_rates(monkeypatch):
+    cache.clear()
     rates = dict(django_settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"])
     rates.update(
         {
@@ -34,6 +37,7 @@ def high_test_throttle_rates():
         "DEFAULT_THROTTLE_RATES": rates,
     }
     with override_settings(REST_FRAMEWORK=rest_framework):
+        monkeypatch.setattr(ScopedRateThrottle, "THROTTLE_RATES", rates)
         yield
 
 
@@ -199,8 +203,6 @@ def test_expired_access_token_is_rejected(auth_user):
 @pytest.mark.django_db
 def test_login_is_rate_limited_by_auth_specific_scope(auth_user):
     cache.clear()
-    from rest_framework.throttling import ScopedRateThrottle
-
     client = APIClient()
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setitem(ScopedRateThrottle.THROTTLE_RATES, "login", "1/minute")
@@ -229,16 +231,19 @@ def test_password_reset_is_generic_single_use_and_revokes_sessions(auth_user):
     )
     old_refresh = client.cookies["sfms_refresh"].value
 
-    reset_known = csrf_post(
-        client,
-        reverse("password-reset"),
-        {"email": auth_user.email},
-    )
-    reset_unknown = csrf_post(
-        client,
-        reverse("password-reset"),
-        {"email": "not-found@example.test"},
-    )
+    from django.test import TestCase
+
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        reset_known = csrf_post(
+            client,
+            reverse("password-reset"),
+            {"email": auth_user.email},
+        )
+        reset_unknown = csrf_post(
+            client,
+            reverse("password-reset"),
+            {"email": "not-found@example.test"},
+        )
     assert reset_known.status_code == reset_unknown.status_code == 202
     assert reset_known.data == reset_unknown.data
     query = parse_qs(urlparse(mail.outbox[-1].body.splitlines()[2]).fragment)
@@ -263,16 +268,19 @@ def test_password_reset_is_generic_single_use_and_revokes_sessions(auth_user):
 
 @pytest.mark.django_db
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
-def test_expired_password_reset_token_is_rejected(auth_user, monkeypatch, settings):
-    settings.PASSWORD_RESET_TIMEOUT = 1
-    csrf_post(APIClient(), reverse("password-reset"), {"email": auth_user.email})
-    query = parse_qs(urlparse(mail.outbox[-1].body.splitlines()[2]).fragment)
-    from django.contrib.auth.tokens import default_token_generator
+def test_expired_password_reset_token_is_rejected(auth_user):
+    from django.test import TestCase
 
-    now = datetime.now()
-    monkeypatch.setattr(
-        default_token_generator, "_now", lambda: now + timedelta(seconds=2)
-    )
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        csrf_post(APIClient(), reverse("password-reset"), {"email": auth_user.email})
+    query = parse_qs(urlparse(mail.outbox[-1].body.splitlines()[2]).fragment)
+    from django.utils import timezone
+
+    from apps.accounts.models import AuthActionToken
+
+    record = AuthActionToken.objects.get(token_hash=hash_token(query["token"][0]))
+    record.expires_at = timezone.now() - timedelta(seconds=1)
+    record.save(update_fields=["expires_at"])
     response = csrf_post(
         APIClient(),
         reverse("password-reset-confirm"),
@@ -323,7 +331,7 @@ def test_school_selection_checks_active_membership(auth_user):
         status=SchoolStatus.ACTIVE,
     )
     SchoolMembership.objects.create(
-        user=auth_user, school=school_a, role=SchoolRole.TEACHER
+        user=auth_user, school=school_a, role=SchoolRole.FINANCE_ASSISTANT
     )
     client = APIClient()
     client.force_authenticate(auth_user)
@@ -358,8 +366,8 @@ def test_user_can_switch_between_active_school_memberships(auth_user):
         email="switch-b@example.test",
         status=SchoolStatus.ACTIVE,
     )
-    SchoolMembership.objects.create(user=auth_user, school=school_a, role=SchoolRole.TEACHER)
-    SchoolMembership.objects.create(user=auth_user, school=school_b, role=SchoolRole.CASHIER)
+    SchoolMembership.objects.create(user=auth_user, school=school_a, role=SchoolRole.FINANCE_ASSISTANT)
+    SchoolMembership.objects.create(user=auth_user, school=school_b, role=SchoolRole.FINANCE_ASSISTANT)
     client = APIClient()
     client.force_authenticate(auth_user)
 
@@ -393,7 +401,7 @@ def test_inactive_school_membership_cannot_be_selected(auth_user):
     SchoolMembership.objects.create(
         user=auth_user,
         school=school,
-        role=SchoolRole.TEACHER,
+        role=SchoolRole.FINANCE_ASSISTANT,
         is_active=False,
     )
     client = APIClient()
@@ -427,23 +435,26 @@ def test_school_admin_invites_an_inactive_account_for_activation():
     )
     client = APIClient()
     client.force_authenticate(admin)
-    response = client.post(
-        reverse("schools:school-invitations"),
-        {
-            "email": "new-teacher@example.test",
-            "full_name": "New Teacher",
-            "role": SchoolRole.TEACHER,
-        },
-        format="json",
-        HTTP_X_SCHOOL_ID=str(school.id),
-    )
+    from django.test import TestCase
+
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        response = client.post(
+            reverse("schools:school-invitations"),
+            {
+                "email": "new-teacher@example.test",
+                "full_name": "New Teacher",
+                "role": SchoolRole.FINANCE_ASSISTANT,
+            },
+            format="json",
+            HTTP_X_SCHOOL_ID=str(school.id),
+        )
 
     assert response.status_code == 201
     invited = User.objects.get(email="new-teacher@example.test")
     assert not invited.is_active
     assert (
         SchoolMembership.objects.get(user=invited, school=school).role
-        == SchoolRole.TEACHER
+        == SchoolRole.FINANCE_ASSISTANT
     )
     assert len(mail.outbox) == 1
     assert AuditLog.objects.filter(action="ACCOUNT_INVITED", actor=admin).exists()
@@ -471,16 +482,16 @@ def test_teacher_cannot_invite_or_assign_privileged_role():
         email="invite-denial@example.test",
         status=SchoolStatus.ACTIVE,
     )
-    teacher = User.objects.create_user(
-        email="teacher-denial@example.test",
+    assistant = User.objects.create_user(
+        email="assistant-denial@example.test",
         password=PASSWORD,
-        full_name="Teacher",
+        full_name="Finance Assistant",
     )
     SchoolMembership.objects.create(
-        user=teacher, school=school, role=SchoolRole.TEACHER
+        user=assistant, school=school, role=SchoolRole.FINANCE_ASSISTANT
     )
     client = APIClient()
-    client.force_authenticate(teacher)
+    client.force_authenticate(assistant)
     response = client.post(
         reverse("schools:school-invitations"),
         {
@@ -506,19 +517,22 @@ def test_platform_onboarding_creates_school_admin_invitation():
     )
     client = APIClient()
     client.force_authenticate(platform_admin)
-    response = client.post(
-        reverse("schools:onboard-school"),
-        {
-            "school": {
-                "name": "Onboarded School",
-                "code": "ONBOARD-001",
-                "email": "school@example.test",
+    from django.test import TestCase
+
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        response = client.post(
+            reverse("schools:onboard-school"),
+            {
+                "school": {
+                    "name": "Onboarded School",
+                    "code": "ONBOARD-001",
+                    "email": "school@example.test",
+                },
+                "administrator_email": "initial-admin@example.test",
+                "administrator_full_name": "Initial School Admin",
             },
-            "administrator_email": "initial-admin@example.test",
-            "administrator_full_name": "Initial School Admin",
-        },
-        format="json",
-    )
+            format="json",
+        )
 
     assert response.status_code == 201, response.data
     school = School.objects.get(code="ONBOARD-001")

@@ -37,6 +37,12 @@ def ensure_rbac_definitions():
 @transaction.atomic
 def ensure_school_roles(school):
     ensure_rbac_definitions()
+    RoleDefinition.objects.filter(
+        school=school,
+        scope=RoleScope.SCHOOL,
+        is_system=True,
+        code__in={"DEPUTY_PRINCIPAL", "TEACHER", "PARENT", "CASHIER", "ACCOUNTS_CLERK"},
+    ).update(is_active=False)
     permissions = {p.code: p for p in PermissionDefinition.objects.filter(is_active=True)}
     for role_code, role_data in SCHOOL_ROLE_DEFAULTS.items():
         role, _ = RoleDefinition.objects.get_or_create(
@@ -47,8 +53,12 @@ def ensure_school_roles(school):
                 "name": role_data["name"],
                 "dashboard_key": role_data["dashboard_key"],
                 "is_system": True,
+                "is_active": True,
             },
         )
+        if not role.is_active:
+            role.is_active = True
+            role.save(update_fields=["is_active", "updated_at"])
         role.permissions.set(permissions[code] for code in role_data["permissions"])
 
 

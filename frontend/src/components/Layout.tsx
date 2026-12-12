@@ -45,14 +45,13 @@ export function EmptyState({ title, description }: { title: string; description:
 
 const NAV_ITEMS = [
   { to: "/school/students", label: "Students", icon: Users, permission: "students.view" },
-  { to: "/school/users/invite", label: "Invite User", icon: Users, permission: "roles.assign" },
+  { to: "/school/users", label: "Users & Roles", icon: Users, permission: "roles.assign" },
   { to: "/finance/fees", label: "Fee Invoices", icon: FileSpreadsheet, permission: "fees.view" },
   { to: "/finance/payments", label: "Payments & Receipts", icon: CreditCard, permission: "payments.view" },
   { to: "/finance/accounting", label: "General Ledger", icon: Building2, permission: "accounting.view" },
   { to: "/finance/expenses", label: "Expenses & Approvals", icon: Receipt, permission: "expenses.view" },
   { to: "/finance/budgets", label: "Budgets", icon: PieChart, permission: "budgets.view" },
   { to: "/finance/reports", label: "Reports & Exports", icon: BarChart3, permission: "reports.financial.view" },
-  { to: "/parent", label: "Parent Portal", icon: ShieldCheck, permission: "dashboard.parent.view" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -69,11 +68,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : "Platform Dashboard";
   const dashboardIcon = activeMembership?.dashboard_key === "accountant"
     ? Building2
-    : activeMembership?.dashboard_key === "parent"
-      ? ShieldCheck
-      : activeMembership?.dashboard_key === "teacher" || activeMembership?.dashboard_key === "deputy"
-        ? Users
-        : Wallet;
+    : activeMembership?.dashboard_key === "school_admin"
+      ? Users
+      : Wallet;
   const navigation = [
     { to: dashboardPath, label: dashboardLabel, icon: dashboardIcon },
     ...NAV_ITEMS.filter((item) => hasPermission(item.permission)),
@@ -142,7 +139,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {user.memberships.map((m) => (
                   <option key={m.school_id} value={m.school_id}>
-                    {m.school_name} ({m.role})
+                    {m.school_name} ({[m.role, ...m.additional_roles.map((role) => role.code)].join(", ")})
                   </option>
                 ))}
               </select>

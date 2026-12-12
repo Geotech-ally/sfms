@@ -1,6 +1,13 @@
 import os
+from pathlib import Path
 
-from .base import *  # noqa: F403
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR.parent / ".env")
+load_dotenv(BASE_DIR / ".env")
+
+from .base import *  # noqa: F403,E402
 
 DEBUG = True
 SECRET_KEY = os.environ.get(

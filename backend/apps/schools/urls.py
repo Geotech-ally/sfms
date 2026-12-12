@@ -5,6 +5,7 @@ from apps.schools.views import (
     MySchoolsListView,
     PlatformSchoolOnboardingView,
     PlatformSchoolCreateView,
+    SchoolMembershipDetailView,
     SchoolMembershipListCreateView,
     SchoolRoleDefinitionViewSet,
 )
@@ -21,5 +22,6 @@ urlpatterns = [
     path("register/", PlatformSchoolCreateView.as_view(), name="register-school"),
     path("onboard/", PlatformSchoolOnboardingView.as_view(), name="onboard-school"),
     path("memberships/", SchoolMembershipListCreateView.as_view(), name="school-memberships"),
+    path("memberships/<uuid:pk>/", SchoolMembershipDetailView.as_view(), name="school-membership-detail"),
     path("invitations/", SchoolInvitationView.as_view(), name="school-invitations"),
 ]

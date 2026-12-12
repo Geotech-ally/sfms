@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import generics, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -9,8 +10,10 @@ from apps.accounts.models import User
 from apps.audit.services import record_audit_event
 from apps.rbac.models import RoleDefinition, RoleScope
 from apps.rbac.services import ensure_school_roles
-from apps.schools.models import School, SchoolMembership
+from apps.schools.models import School, SchoolMembership, SchoolMembershipRoleAssignment
+from apps.schools.role_assignments import ensure_role_capacity
 from apps.schools.serializers import (
+    SchoolMembershipRoleUpdateSerializer,
     SchoolMembershipSerializer,
     SchoolOnboardingSerializer,
     SchoolRoleDefinitionSerializer,
@@ -42,6 +45,7 @@ class PlatformSchoolCreateView(generics.CreateAPIView):
     serializer_class = SchoolSerializer
     permission_classes = [IsPlatformAdmin]
 
+    @transaction.atomic
     def perform_create(self, serializer):
         school = serializer.save()
         record_audit_event(
@@ -90,6 +94,7 @@ class PlatformSchoolOnboardingView(APIView):
                 full_name=data["administrator_full_name"],
                 phone_number=data.get("administrator_phone_number", ""),
                 is_active=False,
+                pending_activation=True,
             )
 
         school_admin_role = RoleDefinition.objects.get(
@@ -108,7 +113,7 @@ class PlatformSchoolOnboardingView(APIView):
                 is_active=True, is_default=True
             ).exists(),
         )
-        if not user.is_active:
+        if not user.is_active and user.pending_activation:
             _send_account_action_email(user, activation=True)
 
         record_audit_event(
@@ -130,7 +135,7 @@ class PlatformSchoolOnboardingView(APIView):
                 "administrator_email": user.email,
                 "detail": (
                     "School created. The administrator must activate their account before signing in."
-                    if not user.is_active
+                    if not user.is_active and user.pending_activation
                     else "School created and the existing user was assigned as its administrator."
                 ),
             },
@@ -163,9 +168,16 @@ class SchoolMembershipListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         return SchoolMembership.objects.select_related(
             "user", "role_definition"
-        ).filter(school=self.request.active_school)
+        ).prefetch_related("additional_role_assignments__role_definition").filter(
+            school=self.request.active_school
+        )
 
     def perform_create(self, serializer):
+        School.objects.select_for_update().get(pk=self.request.active_school.pk)
+        ensure_role_capacity(
+            self.request.active_school,
+            [serializer.validated_data["role_definition"].code],
+        )
         membership = serializer.save(school=self.request.active_school)
         record_audit_event(
             actor=self.request.user,
@@ -179,3 +191,84 @@ class SchoolMembershipListCreateView(generics.ListCreateAPIView):
                 "role": membership.role,
             },
         )
+
+
+class SchoolMembershipDetailView(generics.GenericAPIView):
+    permission_classes = [has_school_permission("roles.assign")]
+
+    def get_queryset(self):
+        return SchoolMembership.objects.select_related(
+            "user", "school", "role_definition"
+        ).prefetch_related("additional_role_assignments__role_definition").filter(
+            school=self.request.active_school
+        )
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        School.objects.select_for_update().get(pk=request.active_school.pk)
+        membership = generics.get_object_or_404(self.get_queryset(), pk=pk)
+        serializer = SchoolMembershipRoleUpdateSerializer(
+            membership,
+            data=request.data,
+            partial=True,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        ensure_role_capacity(
+            request.active_school,
+            [
+                data["role_definition"].code,
+                *(role.code for role in data["additional_role_definitions"]),
+            ],
+            exclude_membership_id=membership.id,
+        )
+        previous_primary = membership.role
+        previous_additional = set(
+            membership.additional_role_assignments.filter(
+                revoked_at__isnull=True
+            ).values_list("role_definition__code", flat=True)
+        )
+        new_additional = {
+            role.code for role in data["additional_role_definitions"]
+        }
+
+        membership.role_definition = data["role_definition"]
+        membership.save(update_fields=["role", "role_definition", "updated_at"])
+
+        active_assignments = {
+            assignment.role_definition.code: assignment
+            for assignment in membership.additional_role_assignments.select_related(
+                "role_definition"
+            ).filter(revoked_at__isnull=True)
+        }
+        now = timezone.now()
+        for code, assignment in active_assignments.items():
+            if code not in new_additional:
+                assignment.revoked_at = now
+                assignment.save(update_fields=["revoked_at", "updated_at"])
+        for role in data["additional_role_definitions"]:
+            if role.code not in active_assignments:
+                SchoolMembershipRoleAssignment.objects.create(
+                    membership=membership,
+                    role_definition=role,
+                    assigned_by=request.user,
+                )
+
+        record_audit_event(
+            actor=request.user,
+            school=request.active_school,
+            action="MEMBERSHIP_ROLES_UPDATED",
+            resource_type="SchoolMembership",
+            resource_id=str(membership.id),
+            request=request,
+            metadata={
+                "target_user_id": str(membership.user_id),
+                "previous_primary_role": previous_primary,
+                "primary_role": membership.role,
+                "previous_additional_roles": sorted(previous_additional),
+                "additional_roles": sorted(new_additional),
+            },
+        )
+        membership.refresh_from_db()
+        return Response(SchoolMembershipSerializer(membership).data)

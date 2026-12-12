@@ -34,7 +34,6 @@ class SelectSchoolView(APIView):
                 user=request.user,
                 school_id=serializer.validated_data["school_id"],
                 is_active=True,
-                role_definition__is_active=True,
                 school__status__in=[SchoolStatus.ACTIVE, SchoolStatus.ONBOARDING],
             )
             .first()

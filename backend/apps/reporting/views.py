@@ -41,8 +41,10 @@ class SchoolDashboardKPIView(APIView):
         school = request.active_school
         membership = request.active_membership
         role = membership.role_definition
-        key = role.dashboard_key
-        if dashboard_key is not None and dashboard_key != key:
+        key = role.dashboard_key if role and role.is_active else None
+        if key is None or (
+            dashboard_key is not None and dashboard_key != key
+        ):
             return Response({"detail": "You are not authorized to view this dashboard."}, status=403)
 
         def money(queryset, field):
@@ -238,7 +240,7 @@ class SchoolDashboardKPIView(APIView):
                 {"label": "Debits", "value": trial_balance["total_debits"], "currency": school.currency},
                 {"label": "Credits", "value": trial_balance["total_credits"], "currency": school.currency},
             ]
-        elif key == "cashier":
+        elif key == "finance_assistant":
             own_payments = payments.filter(recorded_by=request.user)
             charts = monthly_amount_chart(
                 own_payments,

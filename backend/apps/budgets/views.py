@@ -8,15 +8,7 @@ from rest_framework.response import Response
 from apps.approvals.services import ApprovalError, process_approval_decision
 from apps.budgets.models import Budget, BudgetLine, BudgetStatus
 from apps.expenses.models import ExpenseRequest, ExpenseStatus
-from apps.schools.models import SchoolRole
 from apps.tenants.permissions import has_school_permission
-
-BUDGET_ROLES = (
-    SchoolRole.SCHOOL_ADMIN,
-    SchoolRole.PRINCIPAL,
-    SchoolRole.BURSAR,
-    SchoolRole.ACCOUNTANT,
-)
 
 
 class BudgetLineSerializer(serializers.ModelSerializer):
@@ -53,7 +45,7 @@ class BudgetViewSet(viewsets.ModelViewSet):
         if self.action in ["list", "retrieve", "utilization"]:
             return [has_school_permission("budgets.view")()]
         if self.action == "approve":
-            return [has_school_permission("expenses.approve")()]
+            return [has_school_permission("budgets.approve")()]
         return [has_school_permission("budgets.manage")()]
 
     def get_queryset(self):
@@ -65,7 +57,7 @@ class BudgetViewSet(viewsets.ModelViewSet):
     @action(
         detail=True,
         methods=["post"],
-        permission_classes=[has_school_permission("expenses.approve")],
+        permission_classes=[has_school_permission("budgets.approve")],
     )
     def approve(self, request, pk=None):
         budget = self.get_object()

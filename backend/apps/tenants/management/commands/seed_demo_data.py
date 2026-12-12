@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.academics.models import AcademicYear, ClassStaffAssignment, SchoolClass, Term
+from apps.academics.models import AcademicYear, SchoolClass, Term
 from apps.accounting.models import Account, AccountingPeriod, AccountType, FinancialYear
 from apps.accounts.models import User
 from apps.fees.models import FeeCategory, FeeStructure, FeeStructureLine
@@ -68,13 +68,6 @@ class Command(BaseCommand):
                 False,
             ),
             (
-                "deputy@siayahigh.ac.ke",
-                "David Omondi (Deputy Principal)",
-                "+254700000003",
-                SchoolRole.DEPUTY_PRINCIPAL,
-                False,
-            ),
-            (
                 "bursar@siayahigh.ac.ke",
                 "Jane Otieno (Bursar)",
                 "+254700000004",
@@ -89,24 +82,10 @@ class Command(BaseCommand):
                 False,
             ),
             (
-                "cashier@siayahigh.ac.ke",
-                "Peter Ouma (Cashier)",
+                "finance.assistant@siayahigh.ac.ke",
+                "Peter Ouma (Finance Assistant)",
                 "+254700000006",
-                SchoolRole.CASHIER,
-                False,
-            ),
-            (
-                "teacher@siayahigh.ac.ke",
-                "Grace Achieng (Teacher)",
-                "+254700000007",
-                SchoolRole.TEACHER,
-                False,
-            ),
-            (
-                "accounts.clerk@siayahigh.ac.ke",
-                "Paul Otieno (Accounts Clerk)",
-                "+254700000008",
-                SchoolRole.ACCOUNTS_CLERK,
+                SchoolRole.FINANCE_ASSISTANT,
                 False,
             ),
             (
@@ -117,13 +96,6 @@ class Command(BaseCommand):
                 False,
             ),
             (
-                "parent@siayahigh.ac.ke",
-                "Mary Ouma (Parent)",
-                "+254700000010",
-                SchoolRole.PARENT,
-                False,
-            ),
-            (
                 "platformadmin@siayahigh.ac.ke",
                 "Alex Mwangi (Platform Admin)",
                 "+254700000011",
@@ -131,7 +103,6 @@ class Command(BaseCommand):
                 True,
             ),
         ]
-        users = {}
         for email, full_name, phone_number, role, is_platform_admin in demo_accounts:
             user, _ = User.objects.get_or_create(
                 email=email,
@@ -145,8 +116,6 @@ class Command(BaseCommand):
             user.is_superuser = False
             user.set_password(demo_password)
             user.save()
-            users[email] = user
-
             if role:
                 SchoolMembership.objects.update_or_create(
                     user=user,
@@ -286,14 +255,12 @@ class Command(BaseCommand):
                     "boarding_status": BoardingStatus.BOARDER,
                 },
             )
-            guardian_user = users["parent@siayahigh.ac.ke"]
             guardian, _ = Guardian.objects.get_or_create(
                 school=school,
-                user=guardian_user,
+                email="parent-contact@siayahigh.ac.ke",
                 defaults={
-                    "full_name": guardian_user.full_name,
-                    "phone_number": guardian_user.phone_number,
-                    "email": guardian_user.email,
+                    "full_name": "Mary Ouma (Guardian)",
+                    "phone_number": "+254700000010",
                 },
             )
             StudentGuardian.objects.get_or_create(
@@ -302,18 +269,6 @@ class Command(BaseCommand):
                 guardian=guardian,
                 defaults={"relationship": "PARENT", "is_primary_payer": True},
             )
-
-            for email in (
-                "deputy@siayahigh.ac.ke",
-                "teacher@siayahigh.ac.ke",
-            ):
-                ClassStaffAssignment.objects.update_or_create(
-                    school=school,
-                    user=users[email],
-                    school_class=form1,
-                    academic_year=ay,
-                    defaults={"is_active": True},
-                )
 
         self.stdout.write(self.style.SUCCESS("SFMS demo data seeded successfully."))
         self.stdout.write(f"Demo login password: {demo_password}")

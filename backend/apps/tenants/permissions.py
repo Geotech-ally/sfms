@@ -36,8 +36,6 @@ def _active_membership(request):
             school_id=school_id,
             is_active=True,
             school__status__in=["ACTIVE", "ONBOARDING"],
-            role_definition__is_active=True,
-            role_definition__school_id=school_id,
         )
         .first()
     )
@@ -62,6 +60,8 @@ def _school_permissions(request) -> frozenset[str]:
         from apps.rbac.models import get_school_permission_codes
 
         cached = get_school_permission_codes(membership)
+        if not cached:
+            return frozenset()
         request._rbac_school_permissions = cached
         request.rbac_permissions = cached
     return cached

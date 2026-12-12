@@ -127,7 +127,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.SessionJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -142,11 +142,12 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.UserRateThrottle",
     ),
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "20/minute",
-        "user": "120/minute",
+        "anon": "100/hour",
+        "user": "1000/hour",
         "login": "5/minute",
         "token_refresh": "30/minute",
         "password_reset": "3/hour",
+        "mfa": "10/minute",
     },
 }
 
@@ -207,4 +208,18 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "false").lower() == "true"
 EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() == "true"
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10"))
+
+# Authentication hardening settings (see docs/SECURITY.md).
+AUTH_PASSWORD_RESET_TOKEN_HOURS = int(
+    os.environ.get("AUTH_PASSWORD_RESET_TOKEN_HOURS", "24")
+)
+AUTH_ACTIVATION_TOKEN_HOURS = int(os.environ.get("AUTH_ACTIVATION_TOKEN_HOURS", "72"))
+AUTH_MFA_CHALLENGE_MINUTES = int(os.environ.get("AUTH_MFA_CHALLENGE_MINUTES", "10"))
+# Fernet key for MFA secrets / action-token copies. If unset, a key is
+# derived from SECRET_KEY (rotating SECRET_KEY then requires MFA re-enrollment).
+AUTH_MFA_ENCRYPTION_KEY = os.environ.get("AUTH_MFA_ENCRYPTION_KEY", "")
+LOGIN_MAX_FAILURES = int(os.environ.get("LOGIN_MAX_FAILURES", "5"))
+LOGIN_FAILURE_WINDOW_MINUTES = int(os.environ.get("LOGIN_FAILURE_WINDOW_MINUTES", "15"))
+LOGIN_LOCKOUT_MINUTES = int(os.environ.get("LOGIN_LOCKOUT_MINUTES", "30"))
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "SFMS <no-reply@localhost>")

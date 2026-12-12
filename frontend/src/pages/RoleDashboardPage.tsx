@@ -31,12 +31,9 @@ interface DashboardResponse {
 
 const DASHBOARD_TITLES: Record<string, string> = {
   principal: "Principal Dashboard",
-  deputy: "Deputy Principal Dashboard",
   bursar: "Finance Officer Dashboard",
   accountant: "Accountant Dashboard",
-  cashier: "Cashier Dashboard",
-  teacher: "Teacher Dashboard",
-  parent: "Parent / Guardian Dashboard",
+  finance_assistant: "Finance Assistant Dashboard",
   school_admin: "School Administration Dashboard",
   auditor: "Audit Dashboard",
 };

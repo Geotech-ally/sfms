@@ -13,6 +13,7 @@ class SchoolStatus(models.TextChoices):
 class SchoolRole(models.TextChoices):
     SCHOOL_ADMIN = "SCHOOL_ADMIN", "School Administrator"
     PRINCIPAL = "PRINCIPAL", "Principal"
+    FINANCE_ASSISTANT = "FINANCE_ASSISTANT", "Finance Assistant"
     DEPUTY_PRINCIPAL = "DEPUTY_PRINCIPAL", "Deputy Principal"
     BURSAR = "BURSAR", "Bursar"
     ACCOUNTANT = "ACCOUNTANT", "Accountant"
@@ -103,4 +104,56 @@ class SchoolMembership(UUIDModel):
                 code=self.role,
                 is_active=True,
             ).first()
+        super().save(*args, **kwargs)
+
+
+class SchoolMembershipRoleAssignment(UUIDModel):
+    """Auditable additional school role; primary membership role remains unchanged."""
+
+    membership = models.ForeignKey(
+        SchoolMembership,
+        on_delete=models.CASCADE,
+        related_name="additional_role_assignments",
+    )
+    role_definition = models.ForeignKey(
+        "rbac.RoleDefinition",
+        on_delete=models.PROTECT,
+        related_name="membership_role_assignments",
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="school_role_assignments_made",
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        db_table = "school_membership_role_assignments"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["membership", "role_definition"],
+                condition=models.Q(revoked_at__isnull=True),
+                name="uq_membership_active_additional_role",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["membership", "revoked_at"],
+                name="idx_membership_role_active",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        from apps.rbac.models import RoleScope
+
+        if self.revoked_at is None and (
+            self.role_definition.scope != RoleScope.SCHOOL
+            or self.role_definition.school_id != self.membership.school_id
+        ):
+            raise ValueError("Additional roles must belong to the membership's school.")
+        if (
+            self.revoked_at is None
+            and self.role_definition_id == self.membership.role_definition_id
+        ):
+            raise ValueError("The primary role cannot also be assigned as an additional role.")
         super().save(*args, **kwargs)

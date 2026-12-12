@@ -114,6 +114,8 @@ class SchoolMembershipSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_full_name = serializers.CharField(source="user.full_name", read_only=True)
     role_name = serializers.CharField(source="role_definition.name", read_only=True)
+    additional_roles = serializers.SerializerMethodField()
+    role_deprecated = serializers.SerializerMethodField()
     role = serializers.CharField(max_length=32)
 
     class Meta:
@@ -126,11 +128,30 @@ class SchoolMembershipSerializer(serializers.ModelSerializer):
             "school",
             "role",
             "role_name",
+            "role_deprecated",
+            "additional_roles",
             "is_active",
             "is_default",
             "created_at",
         ]
         read_only_fields = ["id", "school", "created_at"]
+
+    def get_additional_roles(self, obj):
+        return [
+            {
+                "code": assignment.role_definition.code,
+                "name": assignment.role_definition.name,
+            }
+            for assignment in obj.additional_role_assignments.select_related(
+                "role_definition"
+            ).filter(
+                revoked_at__isnull=True,
+                role_definition__is_active=True,
+            )
+        ]
+
+    def get_role_deprecated(self, obj):
+        return bool(not obj.role_definition_id or not obj.role_definition.is_active)
 
     def validate(self, attrs):
         request = self.context["request"]
@@ -160,4 +181,74 @@ class SchoolMembershipSerializer(serializers.ModelSerializer):
                 {"role": "You cannot assign a role with permissions you do not hold."}
             )
         attrs["role_definition"] = role
+        return attrs
+
+
+class SchoolMembershipRoleUpdateSerializer(serializers.Serializer):
+    role = serializers.CharField(max_length=32, required=False)
+    additional_roles = serializers.ListField(
+        child=serializers.CharField(max_length=32), required=False
+    )
+
+    def validate(self, attrs):
+        request = self.context["request"]
+        membership = self.instance
+        if membership.user_id == request.user.pk:
+            raise serializers.ValidationError(
+                {"user": "You cannot assign or elevate your own school membership."}
+            )
+
+        primary = attrs.get("role", membership.role)
+        role_definitions = {
+            role.code: role
+            for role in RoleDefinition.objects.filter(
+                school=request.active_school,
+                scope=RoleScope.SCHOOL,
+                is_active=True,
+                code__in={primary, *attrs.get("additional_roles", [])},
+            )
+        }
+        primary_definition = role_definitions.get(primary)
+        if primary_definition is None:
+            raise serializers.ValidationError(
+                {"role": "Select an active role in this school."}
+            )
+        additional_codes = attrs.get(
+            "additional_roles",
+            list(
+                membership.additional_role_assignments.filter(
+                    revoked_at__isnull=True,
+                    role_definition__is_active=True,
+                ).values_list("role_definition__code", flat=True)
+            ),
+        )
+        if len(additional_codes) != len(set(additional_codes)):
+            raise serializers.ValidationError(
+                {"additional_roles": "A role may only be assigned once."}
+            )
+        if primary in additional_codes:
+            raise serializers.ValidationError(
+                {"additional_roles": "The primary role cannot also be an additional role."}
+            )
+        if set(additional_codes) - role_definitions.keys():
+            raise serializers.ValidationError(
+                {"additional_roles": "Select only active roles in this school."}
+            )
+        from apps.tenants.permissions import _school_permissions
+
+        actor_permissions = _school_permissions(request)
+        for role in role_definitions.values():
+            if role.is_system:
+                continue
+            role_permissions = set(
+                role.permissions.filter(is_active=True).values_list("code", flat=True)
+            )
+            if not role_permissions.issubset(actor_permissions):
+                raise serializers.ValidationError(
+                    {"roles": "You cannot assign a custom role with permissions you do not hold."}
+                )
+        attrs["role_definition"] = primary_definition
+        attrs["additional_role_definitions"] = [
+            role_definitions[code] for code in additional_codes
+        ]
         return attrs

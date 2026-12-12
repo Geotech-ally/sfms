@@ -19,6 +19,7 @@ export interface MembershipSummary {
   school_status: string;
   role: string;
   role_name: string;
+  additional_roles: Array<{ code: string; name: string }>;
   dashboard_key: string;
   permissions: string[];
   is_default: boolean;

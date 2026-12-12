@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from apps.approvals.models import ApprovalDecision, ApprovalRule
 from apps.approvals.services import ApprovalError, process_approval_decision
 from apps.expenses.models import ExpenseCategory, ExpensePayment, ExpenseRequest, ExpenseStatus
+from apps.rbac.models import get_school_role_codes
 from apps.tenants.permissions import has_school_permission
 
 
@@ -94,7 +95,7 @@ class ExpenseRequestViewSet(viewsets.ModelViewSet):
         matching_rule = ApprovalRule.objects.filter(
             school=request.active_school,
             resource_type="ExpenseRequest",
-            required_role=request.active_membership.role,
+            required_role__in=get_school_role_codes(request.active_membership),
             min_amount__lte=expense.amount,
         ).filter(Q(max_amount__isnull=True) | Q(max_amount__gte=expense.amount))
         if not matching_rule.exists():

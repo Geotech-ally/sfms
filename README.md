@@ -31,24 +31,21 @@ python manage.py migrate
 python manage.py seed_demo_data
 ```
 
+For native `manage.py` commands, local settings load the project-root `.env` first and use `backend/.env` as a fallback; variables already exported in the shell take precedence. When connecting to PostgreSQL installed on the host, set `POSTGRES_HOST=127.0.0.1` in the `.env` file (the template's `postgres` hostname is for Docker Compose).
+
 The seed command creates one login for every built-in school role and a separate platform administrator. All accounts use `DemoSchool!2026` by default; override it with `SFMS_DEMO_PASSWORD` in `.env`. Each run resets these demo accounts to the configured password. These development accounts are only created when `DEBUG=True`.
-For a native virtual-environment run, `manage.py` does not load `.env` itself: either use the default password or export `SFMS_DEMO_PASSWORD` in that terminal before running the seed command. Docker Compose loads values from `.env` into the container.
 
 | Role | Login |
 | --- | --- |
 | School Administrator | `schooladmin@siayahigh.ac.ke` |
 | Principal / Headteacher | `principal@siayahigh.ac.ke` |
-| Deputy Principal | `deputy@siayahigh.ac.ke` |
 | Bursar / Finance Officer | `bursar@siayahigh.ac.ke` |
 | Accountant | `accountant@siayahigh.ac.ke` |
-| Cashier | `cashier@siayahigh.ac.ke` |
-| Teacher | `teacher@siayahigh.ac.ke` |
-| Accounts Clerk | `accounts.clerk@siayahigh.ac.ke` |
+| Finance Assistant | `finance.assistant@siayahigh.ac.ke` |
 | Internal Auditor | `auditor@siayahigh.ac.ke` |
-| Parent / Guardian | `parent@siayahigh.ac.ke` |
 | Platform Administrator | `platformadmin@siayahigh.ac.ke` |
 
-The demo parent is linked to the seeded student. The teacher and deputy are assigned to the demo class. The platform administrator is not a Django superuser. Do not use these credentials outside local development/testing.
+The seeded guardian contact remains linked to the demo student without a parent portal login. The platform administrator is not a Django superuser. Do not use these credentials outside local development/testing. See [User Roles and Permissions](docs/USER_ROLES_AND_PERMISSIONS.md) for role scope and retired-role handling.
 
 ## 5. Start Frontend (Vite + React 19 + Tailwind CSS 4)
 ```bash

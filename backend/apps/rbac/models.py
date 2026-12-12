@@ -113,18 +113,54 @@ class PlatformRoleAssignment(UUIDModel):
         super().save(*args, **kwargs)
 
 
-def get_school_permission_codes(membership):
-    role = getattr(membership, "role_definition", None)
+def get_school_role_codes(membership):
+    roles = []
+    primary = getattr(membership, "role_definition", None)
     if (
-        role is None
-        or not role.is_active
-        or role.scope != RoleScope.SCHOOL
-        or role.school_id != membership.school_id
+        primary is not None
+        and primary.is_active
+        and primary.scope == RoleScope.SCHOOL
+        and primary.school_id == membership.school_id
     ):
+        roles.append(primary)
+    assignments = getattr(membership, "additional_role_assignments", None)
+    if assignments is not None:
+        roles.extend(
+            assignment.role_definition
+            for assignment in assignments.select_related("role_definition").filter(
+                revoked_at__isnull=True,
+                role_definition__is_active=True,
+                role_definition__scope=RoleScope.SCHOOL,
+                role_definition__school_id=membership.school_id,
+            )
+        )
+    return frozenset(role.code for role in roles)
+
+
+def get_school_permission_codes(membership):
+    role_codes = get_school_role_codes(membership)
+    if not role_codes:
         return frozenset()
+    role_ids = []
+    primary = getattr(membership, "role_definition", None)
+    if primary is not None and primary.code in role_codes:
+        role_ids.append(primary.pk)
+    assignments = getattr(membership, "additional_role_assignments", None)
+    if assignments is not None:
+        role_ids.extend(
+            assignments.filter(
+                revoked_at__isnull=True,
+                role_definition__is_active=True,
+                role_definition__scope=RoleScope.SCHOOL,
+                role_definition__school_id=membership.school_id,
+                role_definition__code__in=role_codes,
+            ).values_list("role_definition_id", flat=True)
+        )
     return frozenset(
-        role.permissions.filter(
-            is_active=True, scope=PermissionScope.SCHOOL
+        PermissionDefinition.objects.filter(
+            roles__id__in=role_ids,
+            is_active=True,
+            scope=PermissionScope.SCHOOL,
         ).values_list("code", flat=True)
     )
 
